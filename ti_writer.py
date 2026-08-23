@@ -8,6 +8,7 @@ word processor. See wordrider_example/ for the original Java source this
 was ported from.
 """
 import argparse
+import re
 import struct
 import sys
 from pathlib import Path
@@ -162,6 +163,91 @@ UNICODE2TI['þ'] = 254
 UNICODE2TI['ÿ'] = 255
 
 
+# LaTeX-command -> raw TI charset byte, for the LaTeX substitution feature.
+#
+# These are NOT derived from UNICODE2TI -- wordrider's own text editor
+# doesn't use that table for its Greek/math symbol picker either. It embeds
+# the target TI byte directly as a raw character in the document, bypassing
+# UNICODE2TI entirely (necessary since e.g. Sigma needs a different byte for
+# \sum (188) vs \Sigma (142), which a single Unicode->byte table can't
+# express). Verified by cross-referencing 89t_examples/symbols.txt against
+# the real wordrider-generated 89t_examples/symbols.89t, then confirming the
+# resulting bytes on physical TI-89 Titanium hardware with charset_dump.py.
+#
+# wordrider's own choice for \pm (byte 247) was itself wrong -- 247 renders
+# as division (moved to \div below); plus/minus is actually byte 177.
+#
+# wordrider's own choice for \sum (byte 188) was also wrong -- 188 renders
+# as an italic "d", not Sigma. \sum now points at the same (confirmed)
+# byte as \Sigma, since no distinct "sum operator" glyph was found.
+#
+# byte 188's real glyph (italic "d") happens to be exactly what \d's LaTeX
+# target (U+1D451, MATHEMATICAL ITALIC SMALL D) means -- so \d is supported
+# after all, via this raw byte, even though that Unicode character itself
+# has no TI charset representation and was silently dropped by wordrider.
+#
+# \to, \in are still omitted: wordrider's own bytes for these (22, 31) fall
+# outside 128-255 and haven't been independently confirmed on hardware yet,
+# and wordrider has already been shown to get this wrong twice (see \pm,
+# \sum above).
+LATEX_TI_CODES = {
+    "\\alpha": 128,
+    "\\beta": 129,
+    "\\Gamma": 130,
+    "\\gamma": 131,
+    "\\Delta": 132,
+    "\\delta": 133,
+    "\\epsilon": 134,
+    "\\zeta": 135,
+    "\\theta": 136,
+    "\\lambda": 137,
+    "\\mu": 181,
+    "\\xi": 138,
+    "\\pi": 140,
+    "\\rho": 141,
+    "\\sigma": 143,
+    "\\tau": 144,
+    "\\phi": 145,
+    "\\psi": 146,
+    "\\Omega": 147,
+    "\\omega": 148,
+    "\\Epsilon": 149,
+    "\\Pi": 139,
+    "\\Sigma": 142,
+    "\\sum": 142,
+    "\\d": 188,
+    "\\int": 189,
+    "\\infty": 190,
+    "\\sqrt": 168,
+    "\\ll": 171,
+    "\\gg": 187,
+    "\\le": 156,
+    "\\ge": 158,
+    "\\neq": 157,
+    "\\pm": 177,
+    "\\div": 247,
+}
+
+# Marks a placeholder character as "already-resolved raw TI byte N", so
+# _encode_content can bypass UNICODE2TI for it entirely.
+_LATEX_PUA_BASE = 0xE000
+
+_LATEX_PATTERN = re.compile(
+    "(?:"
+    + "|".join(re.escape(cmd) for cmd in sorted(LATEX_TI_CODES, key=len, reverse=True))
+    + r")(?![A-Za-z])"
+)
+
+
+def _apply_latex_replacements(text: str) -> str:
+    """Replace recognized LaTeX-style commands (e.g. \\alpha) with a
+    placeholder character carrying their verified TI byte, ahead of the
+    normal Unicode-mapping pipeline."""
+    return _LATEX_PATTERN.sub(
+        lambda m: chr(_LATEX_PUA_BASE + LATEX_TI_CODES[m.group(0)]), text
+    )
+
+
 class UnsupportedCharacterError(ValueError):
     """Raised when the input text contains characters ti_writer cannot encode
     into the TI charset (i.e. wordrider's UNICODE2TI table has no entry, or
@@ -199,7 +285,9 @@ def _find_unsupported_chars(text: str):
     for ch in text:
         col += 1
         code = ord(ch)
-        if code > 0xFFFF:
+        if _LATEX_PUA_BASE <= code < _LATEX_PUA_BASE + 256:
+            pass  # already-resolved LaTeX substitution, always valid
+        elif code > 0xFFFF:
             issues.append((ch, code, line, col, "outside the Basic Multilingual Plane"))
         elif code >= 128 and ch not in UNICODE2TI:
             issues.append((ch, code, line, col, "no TI charset mapping for this character"))
@@ -244,7 +332,9 @@ def _encode_content(text: str):
     checksum = 0
     for ch in text:
         code = ord(ch)
-        if code >= 128:
+        if _LATEX_PUA_BASE <= code < _LATEX_PUA_BASE + 256:
+            code -= _LATEX_PUA_BASE
+        elif code >= 128:
             code = UNICODE2TI.get(ch, code)
         elif ch == "\n":
             code = ord("\r")
@@ -253,19 +343,19 @@ def _encode_content(text: str):
     return ti_codes, checksum
 
 
-def build_ti_file(
-    text: str,
+def _assemble_ti_file(
+    ti_codes,
     var_name: str,
     folder_name: str = "",
     comment: str = "",
     store_type: int = STORE_RAM,
 ) -> bytes:
-    """Build a complete .t89 file, byte-for-byte matching wordrider's TITextFileWriter."""
-    issues = _find_unsupported_chars(text)
-    if issues:
-        raise UnsupportedCharacterError(issues)
-
-    ti_codes, char_checksum = _encode_content(_apply_hibview_line_format(text))
+    """Build a complete .89t file directly from a list of raw TI charset byte
+    codes (0-255, with 0x0D as the line separator). No Unicode mapping or
+    hibView line formatting happens here -- callers are responsible for
+    producing final codes already. Byte-for-byte matches wordrider's
+    TITextFileWriter/TIFileWriter for a given code sequence.
+    """
     length = len(ti_codes)
     length4 = length + 4
 
@@ -277,6 +367,7 @@ def build_ti_file(
         content.append(code & 0xFF)
     content += struct.pack(">H", 0x00E0)  # end marker
 
+    char_checksum = sum(ti_codes)
     checksum = ((length4 & 0xFF) + ((length4 >> 8) & 0xFF) + char_checksum + 0xE0 + 0x1) & 0xFFFF
 
     content_file_size = 0x12 + length
@@ -305,6 +396,33 @@ def build_ti_file(
     checksum_bytes = bytes([checksum & 0xFF, (checksum >> 8) & 0xFF])
 
     return bytes(header) + bytes(content) + checksum_bytes
+
+
+def build_ti_file(
+    text: str,
+    var_name: str,
+    folder_name: str = "",
+    comment: str = "",
+    store_type: int = STORE_RAM,
+    latex: bool = True,
+) -> bytes:
+    """Build a complete .89t file, byte-for-byte matching wordrider's TITextFileWriter.
+
+    If `latex` is true (the default), recognized LaTeX-style commands (e.g.
+    \\alpha, \\pm) are substituted with their verified TI charset symbol
+    before anything else. Unrecognized commands are left as literal text.
+    """
+    if latex:
+        text = _apply_latex_replacements(text)
+
+    issues = _find_unsupported_chars(text)
+    if issues:
+        raise UnsupportedCharacterError(issues)
+
+    ti_codes, _ = _encode_content(_apply_hibview_line_format(text))
+    return _assemble_ti_file(
+        ti_codes, var_name, folder_name=folder_name, comment=comment, store_type=store_type
+    )
 
 
 def main() -> None:
@@ -338,6 +456,13 @@ def main() -> None:
         default="utf-8",
         help="text encoding to read the input file with (default: utf-8)",
     )
+    parser.add_argument(
+        "--no-latex",
+        action="store_false",
+        dest="latex",
+        default=True,
+        help="disable LaTeX-command substitution (e.g. \\alpha -> α); on by default",
+    )
     args = parser.parse_args()
 
     text = args.input.read_text(encoding=args.encoding)
@@ -350,6 +475,7 @@ def main() -> None:
             folder_name=args.folder,
             comment=args.comment,
             store_type=STORE_TYPES[args.store_type],
+            latex=args.latex,
         )
     except UnsupportedCharacterError as e:
         print(f"error: {e}", file=sys.stderr)
