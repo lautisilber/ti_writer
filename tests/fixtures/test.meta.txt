@@ -1,0 +1,4 @@
+folder: main
+comment: generated_by_WordRider
+variable: test1
+store type: RAM

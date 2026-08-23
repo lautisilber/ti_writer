@@ -170,8 +170,8 @@ UNICODE2TI['ÿ'] = 255
 # the target TI byte directly as a raw character in the document, bypassing
 # UNICODE2TI entirely (necessary since e.g. Sigma needs a different byte for
 # \sum (188) vs \Sigma (142), which a single Unicode->byte table can't
-# express). Verified by cross-referencing 89t_examples/symbols.txt against
-# the real wordrider-generated 89t_examples/symbols.89t, then confirming the
+# express). Verified by cross-referencing tests/fixtures/symbols.txt against
+# the real wordrider-generated tests/fixtures/symbols.89t, then confirming the
 # resulting bytes on physical TI-89 Titanium hardware with charset_dump.py.
 #
 # wordrider's own choice for \pm (byte 247) was itself wrong -- 247 renders

@@ -108,6 +108,32 @@ error: input contains 1 character(s) that cannot be encoded for the TI charset:
   line 1, col 7: '中' (U+4E2D) - no TI charset mapping for this character
 ```
 
+## Testing
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+No dependencies required — the suite uses only the standard library (also
+runs fine under `pytest` if you have it installed). It covers:
+
+- Byte-for-byte regression against real WordRider output (`tests/fixtures/`)
+- The hibView per-line leading-space formatting, including blank-line and
+  no-trailing-newline edge cases
+- Unsupported-character detection (unmapped and astral characters)
+- Every entry in the LaTeX substitution table, cross-checked against the raw
+  bytes WordRider itself wrote in `tests/fixtures/symbols.89t`
+- Header field encoding (folder/comment/varname truncation, store type)
+- The CLI end-to-end (default output naming, `--no-latex`, and the
+  unsupported-character error path)
+
+`tests/fixtures/` also documents how the LaTeX byte table was derived:
+`symbols.txt` is a plain-Unicode export of a document typed in WordRider's
+own editor, and `symbols.89t` is WordRider's real `.89t` output for that same
+document — comparing the two reveals exactly which raw TI byte WordRider's
+editor uses for each symbol (see [LaTeX symbol substitution](#latex-symbol-substitution)
+for why that byte isn't always trustworthy on its own).
+
 ## Credits
 
 The `.89t` binary format (header layout, checksum, and the Unicode→TI charset
