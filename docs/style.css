@@ -76,6 +76,20 @@ form {
   margin-bottom: 1.25rem;
 }
 
+#dropzone {
+  border-radius: var(--radius);
+  transition: background-color 0.1s ease;
+}
+
+#dropzone.dragover {
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+#dropzone.dragover textarea {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+
 .field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

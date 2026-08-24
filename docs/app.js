@@ -1,6 +1,7 @@
 import TiWriterModule from "./ti_writer.js";
 
 const form = document.getElementById("convert-form");
+const dropzone = document.getElementById("dropzone");
 const textInput = document.getElementById("text-input");
 const fileInput = document.getElementById("file-input");
 const fileName = document.getElementById("file-name");
@@ -17,18 +18,44 @@ function setStatus(message, kind) {
   status.className = "status" + (kind ? " " + kind : "");
 }
 
-fileInput.addEventListener("change", async () => {
-  const file = fileInput.files[0];
-  if (!file) {
-    fileName.textContent = "";
-    return;
-  }
+async function loadFile(file) {
+  if (!file) return;
   fileName.textContent = file.name;
   textInput.value = await file.text();
   if (!varnameInput.value) {
     const base = file.name.replace(/\.[^.]*$/, "");
     varnameInput.value = base.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
   }
+}
+
+fileInput.addEventListener("change", () => loadFile(fileInput.files[0]));
+
+// Drag-and-drop onto the whole text field. A counter (rather than a plain
+// enter/leave toggle) avoids flicker from dragenter/dragleave firing on
+// child elements (the textarea, the file row) as the pointer moves over them.
+let dragCounter = 0;
+
+dropzone.addEventListener("dragenter", (event) => {
+  event.preventDefault();
+  dragCounter++;
+  dropzone.classList.add("dragover");
+});
+
+dropzone.addEventListener("dragover", (event) => {
+  event.preventDefault(); // required to allow a drop
+});
+
+dropzone.addEventListener("dragleave", () => {
+  dragCounter = Math.max(0, dragCounter - 1);
+  if (dragCounter === 0) dropzone.classList.remove("dragover");
+});
+
+dropzone.addEventListener("drop", (event) => {
+  event.preventDefault();
+  dragCounter = 0;
+  dropzone.classList.remove("dragover");
+  const file = event.dataTransfer.files[0];
+  if (file) loadFile(file);
 });
 
 setStatus("Loading converter…");
@@ -72,6 +99,21 @@ function buildTiFile(text, varName, folder, comment, storeType, latex) {
   return bytes;
 }
 
+function setSuccessStatus(varName, byteLength) {
+  status.textContent = "";
+  status.className = "status success";
+  // Built with DOM nodes rather than innerHTML so this stays safe
+  // regardless of what's in varName (user input), even though it's
+  // capped at 8 chars in the UI.
+  status.append(`Downloaded ${varName}.89t (${byteLength} bytes). Upload it to your calculator with `);
+  const link = document.createElement("a");
+  link.href = "https://tiplanet.org/scripts/webtilibs/webtilp.html";
+  link.textContent = "webtilp";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  status.append(link, ".");
+}
+
 function downloadBytes(bytes, filename) {
   const blob = new Blob([bytes], { type: "application/octet-stream" });
   const url = URL.createObjectURL(blob);
@@ -104,7 +146,7 @@ form.addEventListener("submit", (event) => {
       latexCheckbox.checked
     );
     downloadBytes(bytes, `${varName}.89t`);
-    setStatus(`Downloaded ${varName}.89t (${bytes.length} bytes).`, "success");
+    setSuccessStatus(varName, bytes.length);
   } catch (err) {
     setStatus(err.message, "error");
   } finally {
