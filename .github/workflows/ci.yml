@@ -3,6 +3,15 @@ name: CI
 on:
   push:
     branches: [main]
+    # Skip entirely when a push only touches the static web UI (docs/),
+    # since none of it is exercised by these tests. A commit that touches
+    # docs/ alongside anything else still runs normally -- this only
+    # applies when every changed file matches. Also means the bot's own
+    # WASM-rebuild commits (which only touch docs/ti_writer.wasm/.js)
+    # don't retrigger CI -- though they wouldn't have anyway, since
+    # GITHUB_TOKEN pushes are already excluded from triggering workflows.
+    paths-ignore:
+      - "docs/**"
 
 permissions:
   contents: read

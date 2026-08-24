@@ -248,7 +248,9 @@ for why that byte isn't always trustworthy on its own).
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push to `main`, two jobs:
+`.github/workflows/ci.yml` runs on every push to `main` that touches
+something outside `docs/` (a push that *only* changes the static web UI
+skips CI entirely — none of it is exercised by these tests), two jobs:
 
 1. **test** — runs all three test suites above (Python, C, and the WASM
    suite against whatever `docs/ti_writer.wasm` is currently committed).
