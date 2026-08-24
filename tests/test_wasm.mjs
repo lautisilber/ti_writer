@@ -37,6 +37,7 @@ const Module = await TiWriterModule({
 });
 const build = Module.cwrap("wasm_build_ti_file", "number", [
   "number", "number", "number", "string", "string", "string", "number", "number", "number",
+  "number", "number",
 ]);
 const lastError = Module.cwrap("wasm_last_error", "string", []);
 const STORE = {
@@ -45,14 +46,18 @@ const STORE = {
   archive: Module.ccall("wasm_store_archive", "number", [], []),
 };
 
-function buildTiFile(text, varName, folder = "", comment = "", storeType = STORE.ram, latex = true) {
+function buildTiFile(
+  text, varName, folder = "", comment = "", storeType = STORE.ram, latex = true,
+  asciiFold = true, asciiFoldAlways = false
+) {
   const inputBytes = new TextEncoder().encode(text);
   const inputPtr = Module._malloc(inputBytes.length || 1);
   Module.HEAPU8.set(inputBytes, inputPtr);
   const outLenPtr = Module._malloc(4);
 
   const resultPtr = build(
-    inputPtr, inputBytes.length, 0, varName, folder, comment, storeType, latex ? 1 : 0, outLenPtr
+    inputPtr, inputBytes.length, 0, varName, folder, comment, storeType,
+    latex ? 1 : 0, asciiFold ? 1 : 0, asciiFoldAlways ? 1 : 0, outLenPtr
   );
   Module._free(inputPtr);
 
@@ -139,6 +144,32 @@ test("store type byte reflects the requested option", () => {
   assert.equal(buildTiFile("x", "T", "", "", STORE.ram)[73], STORE.ram);
   assert.equal(buildTiFile("x", "T", "", "", STORE.locked)[73], STORE.locked);
   assert.equal(buildTiFile("x", "T", "", "", STORE.archive)[73], STORE.archive);
+});
+
+test("ASCII fold: fallback mode leaves an already-mapped accented char untouched", () => {
+  const got = buildTiFile("á", "T"); // 'á', maps to TI byte 225
+  assert.deepEqual([...contentBody(got)], [0x20, 225]);
+});
+
+test("ASCII fold: fallback mode rescues an unmapped accented char", () => {
+  const got = buildTiFile("č", "T"); // 'č', no TI charset mapping
+  assert.deepEqual(contentBody(got), Buffer.from(" c"));
+});
+
+test("ASCII fold: disabling it restores the unsupported-character error", () => {
+  assert.throws(() => buildTiFile("č", "T", "", "", STORE.ram, true, false), /cannot be encoded/);
+});
+
+test("ASCII fold: always mode overrides an existing mapping", () => {
+  const got = buildTiFile("á", "T", "", "", STORE.ram, true, true, true); // 'á' -> 'a'
+  assert.deepEqual(contentBody(got), Buffer.from(" a"));
+});
+
+test("ASCII fold: astral characters are still unsupported even with always mode", () => {
+  assert.throws(
+    () => buildTiFile("\u{1D451}", "T", "", "", STORE.ram, true, true, true),
+    /cannot be encoded/
+  );
 });
 
 console.log(`\n${passed}/${passed + failed} tests passed`);

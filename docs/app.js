@@ -10,6 +10,8 @@ const folderInput = document.getElementById("folder");
 const commentInput = document.getElementById("comment");
 const storeTypeSelect = document.getElementById("store-type");
 const latexCheckbox = document.getElementById("latex");
+const asciiFoldCheckbox = document.getElementById("ascii-fold");
+const asciiFoldAlwaysCheckbox = document.getElementById("ascii-fold-always");
 const convertBtn = document.getElementById("convert-btn");
 const status = document.getElementById("status");
 
@@ -29,6 +31,14 @@ async function loadFile(file) {
 }
 
 fileInput.addEventListener("change", () => loadFile(fileInput.files[0]));
+
+// "Always fold" only does anything when folding itself is enabled -- grey
+// it out otherwise so it's clear it's a no-op rather than silently ignored.
+function syncAsciiFoldAlwaysState() {
+  asciiFoldAlwaysCheckbox.disabled = !asciiFoldCheckbox.checked;
+}
+asciiFoldCheckbox.addEventListener("change", syncAsciiFoldAlwaysState);
+syncAsciiFoldAlwaysState();
 
 // Drag-and-drop onto the whole text field. A counter (rather than a plain
 // enter/leave toggle) avoids flicker from dragenter/dragleave firing on
@@ -64,6 +74,7 @@ convertBtn.disabled = true;
 const Module = await TiWriterModule();
 const build = Module.cwrap("wasm_build_ti_file", "number", [
   "number", "number", "number", "string", "string", "string", "number", "number", "number",
+  "number", "number",
 ]);
 const lastError = Module.cwrap("wasm_last_error", "string", []);
 const storeTypeOf = {
@@ -75,14 +86,15 @@ const storeTypeOf = {
 convertBtn.disabled = false;
 setStatus("");
 
-function buildTiFile(text, varName, folder, comment, storeType, latex) {
+function buildTiFile(text, varName, folder, comment, storeType, latex, asciiFold, asciiFoldAlways) {
   const inputBytes = new TextEncoder().encode(text);
   const inputPtr = Module._malloc(inputBytes.length || 1);
   Module.HEAPU8.set(inputBytes, inputPtr);
 
   const outLenPtr = Module._malloc(4);
   const resultPtr = build(
-    inputPtr, inputBytes.length, 0, varName, folder, comment, storeType, latex ? 1 : 0, outLenPtr
+    inputPtr, inputBytes.length, 0, varName, folder, comment, storeType,
+    latex ? 1 : 0, asciiFold ? 1 : 0, asciiFoldAlways ? 1 : 0, outLenPtr
   );
   Module._free(inputPtr);
 
@@ -143,7 +155,9 @@ form.addEventListener("submit", (event) => {
       folderInput.value.trim(),
       commentInput.value.trim(),
       storeTypeOf[storeTypeSelect.value],
-      latexCheckbox.checked
+      latexCheckbox.checked,
+      asciiFoldCheckbox.checked,
+      asciiFoldAlwaysCheckbox.checked
     );
     downloadBytes(bytes, `${varName}.89t`);
     setSuccessStatus(varName, bytes.length);

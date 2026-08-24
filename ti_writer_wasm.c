@@ -36,7 +36,8 @@ EMSCRIPTEN_KEEPALIVE
 unsigned char *wasm_build_ti_file(const unsigned char *input, int input_len,
                                    int input_is_latin1, const char *var_name,
                                    const char *folder_name, const char *comment,
-                                   int store_type, int latex_enabled, int *out_len) {
+                                   int store_type, int latex_enabled, int ascii_fold_enabled,
+                                   int ascii_fold_always, int *out_len) {
     g_error_buf[0] = '\0';
     *out_len = 0;
 
@@ -54,12 +55,10 @@ unsigned char *wasm_build_ti_file(const unsigned char *input, int input_len,
         }
     }
 
-    /* ascii_fold is on (fallback mode) with ascii_fold_always off, matching
-     * the CLI's defaults -- not yet exposed as a separate JS-facing option. */
     ByteBuf data;
     bool ok = build_ti_file(&text, var_name, folder_name, comment, (uint8_t)store_type,
-                             latex_enabled != 0, true, false, &data, g_error_buf,
-                             sizeof g_error_buf);
+                             latex_enabled != 0, ascii_fold_enabled != 0, ascii_fold_always != 0,
+                             &data, g_error_buf, sizeof g_error_buf);
     cpvec_free(&text);
     if (!ok) {
         return NULL;

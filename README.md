@@ -176,9 +176,9 @@ def fold(cp):
     return None
 ```
 
-The web version doesn't expose `--no-ascii-fold`/`--ascii-fold-always` yet
-(the WASM bridge always uses the fallback default); it's a CLI-only option
-for now.
+The web version exposes both as checkboxes ("Fold unsupported accented
+characters to ASCII" and "Always fold accents, even supported ones"),
+mirroring `--no-ascii-fold` and `--ascii-fold-always`.
 
 ## C version
 

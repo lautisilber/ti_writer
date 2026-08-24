@@ -58,6 +58,20 @@
         </label>
       </div>
 
+      <div class="field-row">
+        <label class="checkbox-label">
+          <input type="checkbox" id="ascii-fold" checked />
+          Fold unsupported accented characters to ASCII <span class="hint">(e.g. č &rarr; c)</span>
+        </label>
+      </div>
+
+      <div class="field-row">
+        <label class="checkbox-label">
+          <input type="checkbox" id="ascii-fold-always" />
+          Always fold accents, even supported ones <span class="hint">(e.g. á &rarr; a)</span>
+        </label>
+      </div>
+
       <button type="submit" id="convert-btn">Convert &amp; download</button>
 
       <p id="status" class="status" role="status" aria-live="polite"></p>
