@@ -1,6 +1,13 @@
 .DS_Store
 .claude/
 
+# Compiled C binary
+/ti_writer
+*.o
+
+# Local WASM builds (final output location TBD once the web page exists)
+*.wasm
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

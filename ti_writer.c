@@ -426,19 +426,33 @@ static void find_unsupported_chars(const CPVec *text, IssueVec *issues) {
     }
 }
 
-static void print_unsupported_error(const IssueVec *issues) {
-    fprintf(stderr, "error: input contains %zu character(s) that cannot be encoded ",
-            issues->len);
-    fprintf(stderr, "for the TI charset:\n");
+/* Formats the same message the CLI has always printed to stderr, but into
+ * a caller-owned buffer instead -- shared by the CLI and the WASM bridge,
+ * which have no stderr a user can see. Always nul-terminates; truncates
+ * (safely) if buf_size is too small, which shouldn't happen in practice
+ * given the 20-issue cap below. */
+static void format_unsupported_error(const IssueVec *issues, char *buf, size_t buf_size) {
+    if (buf_size == 0) return;
+    size_t pos = 0;
+    int n = snprintf(buf + pos, buf_size - pos,
+                      "input contains %zu character(s) that cannot be encoded "
+                      "for the TI charset:\n",
+                      issues->len);
+    if (n < 0) { buf[0] = '\0'; return; }
+    pos += (size_t)n < buf_size - pos ? (size_t)n : buf_size - pos - 1;
+
     size_t shown = issues->len < 20 ? issues->len : 20;
-    for (size_t i = 0; i < shown; i++) {
+    for (size_t i = 0; i < shown && pos < buf_size; i++) {
         char utf8[5];
         utf8_encode_cp(issues->data[i].cp, utf8);
-        fprintf(stderr, "  line %d, col %d: '%s' (U+%04X) - %s\n", issues->data[i].line,
-                issues->data[i].col, utf8, issues->data[i].cp, issues->data[i].reason);
+        n = snprintf(buf + pos, buf_size - pos, "  line %d, col %d: '%s' (U+%04X) - %s\n",
+                     issues->data[i].line, issues->data[i].col, utf8, issues->data[i].cp,
+                     issues->data[i].reason);
+        if (n < 0) break;
+        pos += (size_t)n < buf_size - pos ? (size_t)n : buf_size - pos - 1;
     }
-    if (issues->len > shown) {
-        fprintf(stderr, "  ... and %zu more\n", issues->len - shown);
+    if (issues->len > shown && pos < buf_size) {
+        snprintf(buf + pos, buf_size - pos, "  ... and %zu more\n", issues->len - shown);
     }
 }
 
@@ -540,10 +554,14 @@ static void assemble_ti_file(const uint8_t *ti_codes, size_t length, uint32_t ch
 /* Build a complete .89t file, byte-for-byte matching wordrider's
  * TITextFileWriter. If `latex` is true, recognized LaTeX-style commands
  * are substituted with their verified TI charset symbol before anything
- * else. Returns true on success; on failure, prints the error and returns
- * false (out is left unmodified). */
+ * else. Returns true on success; on failure, writes a message into
+ * error_buf (if non-NULL) and returns false (out is left unmodified).
+ * Doesn't touch stderr itself, so it's equally usable from the CLI and
+ * from the WASM bridge (see ti_writer_wasm.c), which have no stderr a
+ * user can see. */
 static bool build_ti_file(const CPVec *raw_text, const char *var_name, const char *folder_name,
-                           const char *comment, uint8_t store_type, bool latex, ByteBuf *out) {
+                           const char *comment, uint8_t store_type, bool latex, ByteBuf *out,
+                           char *error_buf, size_t error_buf_size) {
     CPVec after_latex;
     if (latex) {
         apply_latex_replacements(raw_text, &after_latex);
@@ -555,7 +573,7 @@ static bool build_ti_file(const CPVec *raw_text, const char *var_name, const cha
     IssueVec issues;
     find_unsupported_chars(&after_latex, &issues);
     if (issues.len > 0) {
-        print_unsupported_error(&issues);
+        if (error_buf) format_unsupported_error(&issues, error_buf, error_buf_size);
         free(issues.data);
         cpvec_free(&after_latex);
         return false;
@@ -568,7 +586,7 @@ static bool build_ti_file(const CPVec *raw_text, const char *var_name, const cha
 
     uint8_t *ti_codes = malloc(formatted.len > 0 ? formatted.len : 1);
     if (!ti_codes) {
-        fprintf(stderr, "error: out of memory\n");
+        if (error_buf) snprintf(error_buf, error_buf_size, "out of memory");
         cpvec_free(&formatted);
         return false;
     }
@@ -583,7 +601,11 @@ static bool build_ti_file(const CPVec *raw_text, const char *var_name, const cha
     return true;
 }
 
-/* ==================================== CLI ==================================== */
+/* ==================================== CLI ====================================
+ * Compiled out entirely when building the WASM bridge (ti_writer_wasm.c
+ * defines TI_WRITER_NO_MAIN before #include-ing this file) -- argv parsing
+ * and real file I/O don't apply in a browser. */
+#ifndef TI_WRITER_NO_MAIN
 
 static void print_usage(const char *prog) {
     fprintf(stderr,
@@ -755,9 +777,12 @@ int main(int argc, char **argv) {
     free(raw);
 
     ByteBuf data;
-    bool ok = build_ti_file(&text, varname, folder, comment, store_type, latex, &data);
+    char error_msg[8192];
+    bool ok = build_ti_file(&text, varname, folder, comment, store_type, latex, &data, error_msg,
+                             sizeof error_msg);
     cpvec_free(&text);
     if (!ok) {
+        fprintf(stderr, "error: %s", error_msg);
         return 1;
     }
 
@@ -789,3 +814,5 @@ int main(int argc, char **argv) {
     free(data.data);
     return 0;
 }
+
+#endif /* TI_WRITER_NO_MAIN */

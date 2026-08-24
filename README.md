@@ -6,7 +6,9 @@ TI-89 (Titanium)/TI-92 Plus calculator with a tool like
 [TiLP](https://github.com/debrouxl/tilp_and_gfm).
 
 No text editor, no GUI, no dependencies — just a single Python script that produces
-files byte-for-byte identical to [WordRider](https://wordrider.net)'s output.
+files byte-for-byte identical to [WordRider](https://wordrider.net)'s output. A
+single-file C port (`ti_writer.c`) is also available with an identical CLI and
+byte-for-byte identical output — see [C version](#c-version) below.
 
 ## Why
 
@@ -107,6 +109,75 @@ a corrupted variable:
 error: input contains 1 character(s) that cannot be encoded for the TI charset:
   line 1, col 7: '中' (U+4E2D) - no TI charset mapping for this character
 ```
+
+## C version
+
+`ti_writer.c` is a single-file C port with the same CLI surface (`--folder`,
+`--comment`, `--store-type`, `--no-latex`, etc.) and byte-for-byte identical
+output to `ti_writer.py`, verified against the same WordRider reference
+fixtures plus a differential test suite comparing both implementations
+directly against each other (multi-line text, blank-line edge cases, LaTeX
+substitution, Latin-1 supplement characters, and truncation/store-type
+options all match). It has no dependencies beyond the C standard library.
+
+Build:
+
+```sh
+cc -O2 -Wall -Wextra -o ti_writer ti_writer.c
+```
+
+Usage is identical to the Python version:
+
+```sh
+./ti_writer notes.txt NOTES --folder main --comment "my notes"
+```
+
+One difference: `--encoding` only accepts `utf-8` (default) or `latin-1`,
+rather than the full range of codecs Python's `str.decode` supports.
+
+### WebAssembly target
+
+`ti_writer_wasm.c` compiles the same format logic to WebAssembly for use in
+a browser, with no server-side processing needed. It reuses `ti_writer.c`
+directly (`#include "ti_writer.c"` with `TI_WRITER_NO_MAIN` defined, which
+compiles out the CLI's argv/file-based `main()`) and adds a small bridge
+function, `wasm_build_ti_file()`, that takes input bytes + options and
+returns output bytes — no filesystem involved, since browsers don't have
+one. Verified against the same WordRider reference fixture and the CLI's
+LaTeX substitution and error-message behavior.
+
+**Install the toolchain** (macOS, via Homebrew — this is the whole install,
+no separate `emsdk` clone/activate step needed):
+
+```sh
+brew install emscripten
+emcc --version   # sanity check
+```
+
+**Compile:**
+
+```sh
+emcc ti_writer_wasm.c -O2 \
+  -sMODULARIZE=1 -sEXPORT_NAME=TiWriterModule \
+  -sEXPORTED_FUNCTIONS=_wasm_build_ti_file,_wasm_last_error,_wasm_free_buffer,_wasm_store_ram,_wasm_store_locked,_wasm_store_archive,_malloc,_free \
+  -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPU32,ccall,cwrap,UTF8ToString \
+  -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0 -sENVIRONMENT=web \
+  -o ti_writer.js
+```
+
+This produces `ti_writer.js` (a loader/glue module) and `ti_writer.wasm`
+(~29KB). A page loads it with:
+
+```js
+import TiWriterModule from "./ti_writer.js";
+const Module = await TiWriterModule();
+```
+
+then calls `wasm_build_ti_file` via `Module.cwrap(...)`, passing the input
+bytes and options and reading the resulting `.89t` bytes back out of
+`Module.HEAPU8` to hand to the user as a downloadable `Blob`. (The actual
+page/UI doesn't exist yet — this only covers building and calling the
+module itself.)
 
 ## Testing
 
