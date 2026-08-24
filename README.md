@@ -15,16 +15,16 @@ byte-for-byte identical output — see [C version](#c-version) below.
 `docs/` contains a static, no-backend web UI (plain HTML/CSS/JS) that runs the
 same conversion entirely client-side via the [WebAssembly build](#webassembly-target)
 — nothing is uploaded anywhere, so hosting it costs nothing beyond serving static
-files. It's built to be served directly by GitHub Pages with no CI/build step:
-`docs/ti_writer.wasm` and `docs/ti_writer.js` are committed pre-built.
+files. It's built to be served directly by GitHub Pages with no build step of
+its own: `docs/ti_writer.wasm` and `docs/ti_writer.js` are committed pre-built.
 
-To enable it for this repo: **Settings → Pages → Source: Deploy from a branch
-→ Branch: `main`, folder: `/docs`**. It'll then be live at
-`https://<username>.github.io/<repo>/`.
+Enabled at **Settings → Pages → Source: Deploy from a branch → Branch: `main`,
+folder: `/docs`**, live at `https://<username>.github.io/<repo>/`.
 
-If you change `ti_writer_wasm.c` or `ti_writer.c`, rebuild before committing
-(see [WebAssembly target](#webassembly-target) for the exact `emcc` command) —
-`docs/ti_writer.wasm`/`.js` won't update themselves.
+If you change `ti_writer_wasm.c` or `ti_writer.c` and push to `main`, CI
+rebuilds `docs/ti_writer.wasm`/`.js` and commits the result automatically
+(see [CI](#ci)) — you don't need to rebuild by hand unless you're testing
+locally before pushing.
 
 ## Why
 
@@ -174,7 +174,7 @@ emcc --version   # sanity check
 
 ```sh
 emcc ti_writer_wasm.c -O2 \
-  -sMODULARIZE=1 -sEXPORT_NAME=TiWriterModule \
+  -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=TiWriterModule \
   -sEXPORTED_FUNCTIONS=_wasm_build_ti_file,_wasm_last_error,_wasm_free_buffer,_wasm_store_ram,_wasm_store_locked,_wasm_store_archive,_malloc,_free \
   -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPU32,ccall,cwrap,UTF8ToString \
   -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0 -sENVIRONMENT=web \
@@ -197,22 +197,47 @@ module itself.)
 
 ## Testing
 
+There are three test suites, one per implementation, all covering the same
+ground (byte-for-byte WordRider regression, hibView blank-line edge cases,
+unsupported-character detection, the full LaTeX substitution table, and
+header field encoding) so a bug can't hide in whichever one wasn't checked.
+None of them need anything beyond what's already required to build the
+implementation they test.
+
+### Python
+
 ```sh
 python3 -m unittest discover -s tests -v
 ```
 
-No dependencies required — the suite uses only the standard library (also
-runs fine under `pytest` if you have it installed). It covers:
+No dependencies required — standard library only (also runs fine under
+`pytest` if you have it installed). Also covers the CLI end-to-end (default
+output naming, `--no-latex`, the unsupported-character error path).
 
-- Byte-for-byte regression against real WordRider output (`tests/fixtures/`)
-- The hibView per-line leading-space formatting, including blank-line and
-  no-trailing-newline edge cases
-- Unsupported-character detection (unmapped and astral characters)
-- Every entry in the LaTeX substitution table, cross-checked against the raw
-  bytes WordRider itself wrote in `tests/fixtures/symbols.89t`
-- Header field encoding (folder/comment/varname truncation, store type)
-- The CLI end-to-end (default output naming, `--no-latex`, and the
-  unsupported-character error path)
+### C
+
+```sh
+cc -O2 -Wall -Wextra -o tests/test_ti_writer tests/test_ti_writer.c
+./tests/test_ti_writer
+```
+
+Run from the repo root (fixture paths are relative). `tests/test_ti_writer.c`
+`#include`s `ti_writer.c` directly — same `TI_WRITER_NO_MAIN` trick
+`ti_writer_wasm.c` uses — so it exercises the real internal functions with
+plain `assert`-style checks, no test framework. 172 checks.
+
+### WebAssembly
+
+```sh
+node tests/test_wasm.mjs
+```
+
+Tests the already-built `docs/ti_writer.wasm`/`.js` directly (Node built-ins
+only — no npm packages). If you've changed `ti_writer.c` or
+`ti_writer_wasm.c`, rebuild first (see [WebAssembly target](#webassembly-target))
+or this suite will just be re-checking the old binary.
+
+### Fixture provenance
 
 `tests/fixtures/` also documents how the LaTeX byte table was derived:
 `symbols.txt` is a plain-Unicode export of a document typed in WordRider's
@@ -220,6 +245,32 @@ own editor, and `symbols.89t` is WordRider's real `.89t` output for that same
 document — comparing the two reveals exactly which raw TI byte WordRider's
 editor uses for each symbol (see [LaTeX symbol substitution](#latex-symbol-substitution)
 for why that byte isn't always trustworthy on its own).
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push to `main`, two jobs:
+
+1. **test** — runs all three test suites above (Python, C, and the WASM
+   suite against whatever `docs/ti_writer.wasm` is currently committed).
+2. **build-wasm** (only if `test` passes) — rebuilds `docs/ti_writer.wasm`/`.js`
+   from `ti_writer_wasm.c` with Emscripten, re-runs the WASM test suite
+   against that *fresh* build as a safety check, and — only if the compiled
+   output actually differs from what's committed — commits and pushes it
+   back to `main` as `github-actions[bot]`.
+
+This keeps the live Pages site in sync with the C source automatically: you
+can edit `ti_writer.c` or `ti_writer_wasm.c`, push, and the deployed WASM
+updates itself within a couple of minutes, without a manual rebuild step.
+
+A couple of things worth knowing:
+
+- The bot's push uses the default `GITHUB_TOKEN`, which GitHub deliberately
+  does **not** treat as a trigger for other workflow runs — so this doesn't
+  create an infinite loop of CI runs pushing to itself.
+- If two pushes to `main` land close together, both `build-wasm` runs could
+  race to push and the second `git push` could fail on a non-fast-forward.
+  Rare for a small repo; re-running the job (or pushing again) resolves it.
+  Not worth solving with retry/rebase logic unless it actually comes up.
 
 ## Credits
 

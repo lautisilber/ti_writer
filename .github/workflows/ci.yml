@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+
+      - name: Python tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: C tests
+        run: |
+          cc -O2 -Wall -Wextra -Wpedantic -std=c11 -o tests/test_ti_writer tests/test_ti_writer.c
+          ./tests/test_ti_writer
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: WASM tests (against the currently committed docs/ti_writer.wasm)
+        run: node tests/test_wasm.mjs
+
+  build-wasm:
+    needs: test
+    runs-on: ubuntu-latest
+    # Only this job can push -- test stays read-only.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: "latest"
+
+      - name: Compile WASM
+        run: |
+          emcc ti_writer_wasm.c -O2 \
+            -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=TiWriterModule \
+            -sEXPORTED_FUNCTIONS=_wasm_build_ti_file,_wasm_last_error,_wasm_free_buffer,_wasm_store_ram,_wasm_store_locked,_wasm_store_archive,_malloc,_free \
+            -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPU32,ccall,cwrap,UTF8ToString \
+            -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0 -sENVIRONMENT=web \
+            -o docs/ti_writer.js
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      # Explicit `if: success()` below (redundant with GitHub Actions'
+      # default -- a failed step already skips the rest of the job) so
+      # nothing about "a broken build never reaches the commit step"
+      # depends on an invisible default. If "Compile WASM" fails, neither
+      # of these steps runs at all.
+      - name: Test the freshly built WASM before committing it
+        if: success()
+        run: node tests/test_wasm.mjs
+
+      - name: Commit rebuilt WASM if it changed
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- docs/ti_writer.js docs/ti_writer.wasm; then
+            echo "WASM build unchanged, nothing to commit."
+          else
+            git add docs/ti_writer.js docs/ti_writer.wasm
+            git commit -m "chore: rebuild WASM from ti_writer.c / ti_writer_wasm.c"
+            git push
+          fi

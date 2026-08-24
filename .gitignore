@@ -1,8 +1,9 @@
 .DS_Store
 .claude/
 
-# Compiled C binary
+# Compiled C binaries
 /ti_writer
+tests/test_ti_writer
 *.o
 
 # Stray local WASM builds outside docs/ (docs/ti_writer.wasm IS committed --
