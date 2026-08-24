@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ti_writer &mdash; .txt to .89t converter</title>
+  <meta name="description" content="Convert a .txt file into a TI-89/92 .89t text variable, entirely in your browser." />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main>
+    <header>
+      <h1>ti_writer</h1>
+      <p class="subtitle">
+        Convert a <code>.txt</code> file into a TI-89 (Titanium)/TI-92 Plus <code>.89t</code>
+        text variable. Runs entirely in your browser &mdash; nothing is uploaded anywhere.
+      </p>
+    </header>
+
+    <form id="convert-form">
+      <div class="field">
+        <label for="text-input">Text</label>
+        <textarea id="text-input" rows="12" placeholder="Type or paste your text here, or load a .txt file below&hellip;" spellcheck="false"></textarea>
+        <div class="file-row">
+          <input type="file" id="file-input" accept=".txt,text/plain" />
+          <span id="file-name" class="file-name"></span>
+        </div>
+      </div>
+
+      <div class="field-grid">
+        <div class="field">
+          <label for="varname">Variable name <span class="hint">(max 8 chars)</span></label>
+          <input type="text" id="varname" maxlength="8" placeholder="NOTES" required autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="folder">Folder <span class="hint">(optional)</span></label>
+          <input type="text" id="folder" placeholder="main" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="comment">Comment <span class="hint">(optional)</span></label>
+          <input type="text" id="comment" placeholder="" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="store-type">Storage</label>
+          <select id="store-type">
+            <option value="ram" selected>RAM</option>
+            <option value="locked">RAM (locked)</option>
+            <option value="archive">Archive</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <label class="checkbox-label">
+          <input type="checkbox" id="latex" checked />
+          Substitute LaTeX-style commands (<code>\alpha</code>, <code>\pm</code>, &hellip;)
+        </label>
+      </div>
+
+      <button type="submit" id="convert-btn">Convert &amp; download</button>
+
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </form>
+
+    <footer>
+      <p>
+        <a href="https://github.com/lautisilber/ti_writer">Source on GitHub</a>
+        &middot; produces output byte-for-byte identical to
+        <a href="https://wordrider.net">WordRider</a> &middot;
+        upload the downloaded file with
+        <a href="https://tiplanet.org/scripts/webtilibs/webtilp.html">webtilp</a>
+        or TiLP.
+      </p>
+    </footer>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -5,8 +5,12 @@
 /ti_writer
 *.o
 
-# Local WASM builds (final output location TBD once the web page exists)
-*.wasm
+# Stray local WASM builds outside docs/ (docs/ti_writer.wasm IS committed --
+# GitHub Pages serves it directly, no build step in CI)
+/*.wasm
+/*.js
+!/docs/*.wasm
+!/docs/*.js
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

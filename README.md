@@ -10,6 +10,22 @@ files byte-for-byte identical to [WordRider](https://wordrider.net)'s output. A
 single-file C port (`ti_writer.c`) is also available with an identical CLI and
 byte-for-byte identical output — see [C version](#c-version) below.
 
+## Web version
+
+`docs/` contains a static, no-backend web UI (plain HTML/CSS/JS) that runs the
+same conversion entirely client-side via the [WebAssembly build](#webassembly-target)
+— nothing is uploaded anywhere, so hosting it costs nothing beyond serving static
+files. It's built to be served directly by GitHub Pages with no CI/build step:
+`docs/ti_writer.wasm` and `docs/ti_writer.js` are committed pre-built.
+
+To enable it for this repo: **Settings → Pages → Source: Deploy from a branch
+→ Branch: `main`, folder: `/docs`**. It'll then be live at
+`https://<username>.github.io/<repo>/`.
+
+If you change `ti_writer_wasm.c` or `ti_writer.c`, rebuild before committing
+(see [WebAssembly target](#webassembly-target) for the exact `emcc` command) —
+`docs/ti_writer.wasm`/`.js` won't update themselves.
+
 ## Why
 
 WordRider is a full text editor for TI-89/92 calculators that, among other things,
