@@ -89,7 +89,7 @@ static void test_plain_text_matches_wordrider_reference(void) {
     ByteBuf data;
     char err[4096];
     bool ok = build_ti_file(&text, "test1", "main", "generated_by_WordRider", STORE_RAM, true,
-                             &data, err, sizeof err);
+                             true, false, &data, err, sizeof err);
     cpvec_free(&text);
     CHECK(ok);
     if (!ok) return;
@@ -212,7 +212,7 @@ static void test_unmapped_character_location(void) {
 
     ByteBuf data;
     char err[4096];
-    bool ok = build_ti_file(&text, "TEST", "", "", STORE_RAM, true, &data, err, sizeof err);
+    bool ok = build_ti_file(&text, "TEST", "", "", STORE_RAM, true, true, false, &data, err, sizeof err);
     CHECK(!ok);
     CHECK(strstr(err, "cannot be encoded") != NULL);
     CHECK(strstr(err, "line 1, col 7") != NULL);
@@ -228,7 +228,7 @@ static void test_astral_character_unsupported(void) {
 
     ByteBuf data;
     char err[512];
-    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, &data, err, sizeof err);
+    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, true, false, &data, err, sizeof err);
     CHECK(!ok);
     cpvec_free(&text);
 }
@@ -242,7 +242,7 @@ static void test_mapped_latin1_char_does_not_fail(void) {
 
     ByteBuf data;
     char err[512];
-    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, &data, err, sizeof err);
+    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, true, false, &data, err, sizeof err);
     CHECK(ok);
     if (ok) free(data.data);
     cpvec_free(&text);
@@ -255,7 +255,7 @@ static void test_every_verified_command_encodes_to_its_byte(void) {
         CPVec text = cpvec_from_ascii(LATEX_TI_CODES[i].cmd);
         ByteBuf data;
         char err[512];
-        bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, &data, err, sizeof err);
+        bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, true, false, &data, err, sizeof err);
         CHECK(ok);
         if (ok) {
             const unsigned char *body;
@@ -272,7 +272,7 @@ static void test_no_latex_disables_substitution(void) {
     CPVec text = cpvec_from_ascii("\\alpha");
     ByteBuf data;
     char err[512];
-    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, false, &data, err, sizeof err);
+    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, false, true, false, &data, err, sizeof err);
     CHECK(ok);
     if (ok) {
         const unsigned char *body;
@@ -288,7 +288,7 @@ static void test_unrecognized_command_passes_through(void) {
     CPVec text = cpvec_from_ascii("\\to");
     ByteBuf data;
     char err[512];
-    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, &data, err, sizeof err);
+    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, true, false, &data, err, sizeof err);
     CHECK(ok);
     if (ok) {
         const unsigned char *body;
@@ -305,8 +305,8 @@ static void test_backslash_d_does_not_collide_with_delta(void) {
     CPVec delta = cpvec_from_ascii("\\delta");
     ByteBuf data_d, data_delta;
     char err[512];
-    bool ok1 = build_ti_file(&d, "T", "", "", STORE_RAM, true, &data_d, err, sizeof err);
-    bool ok2 = build_ti_file(&delta, "T", "", "", STORE_RAM, true, &data_delta, err, sizeof err);
+    bool ok1 = build_ti_file(&d, "T", "", "", STORE_RAM, true, true, false, &data_d, err, sizeof err);
+    bool ok2 = build_ti_file(&delta, "T", "", "", STORE_RAM, true, true, false, &data_delta, err, sizeof err);
     CHECK(ok1 && ok2);
     if (ok1 && ok2) {
         const unsigned char *bd, *bdel;
@@ -338,6 +338,110 @@ static void test_epsilon_case_sensitivity(void) {
     CHECK(latex_code_for("\\epsilon") != latex_code_for("\\Epsilon"));
 }
 
+/* ================================== ASCII folding ================================== */
+
+static void test_fallback_mode_leaves_already_mapped_char_untouched(void) {
+    /* 'á' (U+00E1) has a real TI byte (225) via UNICODE2TI, so the default
+     * fallback-only fold must not touch it. */
+    CPVec text;
+    cpvec_init(&text);
+    cpvec_push(&text, 0x00E1);
+
+    ByteBuf data;
+    char err[512];
+    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, true, false, &data, err, sizeof err);
+    CHECK(ok);
+    if (ok) {
+        const unsigned char *body;
+        size_t len;
+        content_body(&data, &body, &len);
+        CHECK(len == 2 && body[1] == 225);
+        free(data.data);
+    }
+    cpvec_free(&text);
+}
+
+static void test_fallback_mode_rescues_unmapped_accented_char(void) {
+    /* 'č' (U+010D) has no TI charset mapping at all; without folding this
+     * would fail find_unsupported_chars. */
+    CPVec text;
+    cpvec_init(&text);
+    cpvec_push(&text, 0x010D);
+
+    ByteBuf data;
+    char err[512];
+    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, true, false, &data, err, sizeof err);
+    CHECK(ok);
+    if (ok) {
+        const unsigned char *body;
+        size_t len;
+        content_body(&data, &body, &len);
+        CHECK(len == 2 && body[1] == 'c');
+        free(data.data);
+    }
+    cpvec_free(&text);
+}
+
+static void test_ascii_fold_false_still_raises_for_unmapped_accented_char(void) {
+    CPVec text;
+    cpvec_init(&text);
+    cpvec_push(&text, 0x010D); /* č */
+
+    ByteBuf data;
+    char err[512];
+    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, false, false, &data, err, sizeof err);
+    CHECK(!ok);
+    cpvec_free(&text);
+}
+
+static void test_ascii_fold_always_overrides_existing_mapping(void) {
+    CPVec text;
+    cpvec_init(&text);
+    cpvec_push(&text, 0x00E1); /* á */
+
+    ByteBuf data;
+    char err[512];
+    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, true, true, &data, err, sizeof err);
+    CHECK(ok);
+    if (ok) {
+        const unsigned char *body;
+        size_t len;
+        content_body(&data, &body, &len);
+        CHECK(len == 2 && body[1] == 'a');
+        free(data.data);
+    }
+    cpvec_free(&text);
+}
+
+static void test_unfoldable_unmapped_character_still_raises(void) {
+    /* CJK characters have no ASCII decomposition, so folding can't rescue
+     * them -- they still raise, fold or no fold. */
+    CPVec text;
+    cpvec_init(&text);
+    cpvec_push(&text, 0x4E2D); /* 中 */
+
+    ByteBuf data;
+    char err[512];
+    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, true, true, &data, err, sizeof err);
+    CHECK(!ok);
+    cpvec_free(&text);
+}
+
+static void test_astral_character_is_not_folded(void) {
+    /* U+1D451 (MATHEMATICAL ITALIC SMALL D) is outside the ASCII_FOLD
+     * table's range (it only spans up to Latin Extended Additional), so it
+     * still hits the BMP-only unsupported-character check. */
+    CPVec text;
+    cpvec_init(&text);
+    cpvec_push(&text, 0x1D451);
+
+    ByteBuf data;
+    char err[512];
+    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, true, true, &data, err, sizeof err);
+    CHECK(!ok);
+    cpvec_free(&text);
+}
+
 /* ================================== encodings ================================== */
 
 static void test_latin1_decode_is_one_byte_one_codepoint(void) {
@@ -359,7 +463,7 @@ static void test_folder_comment_varname_padded_and_truncated(void) {
     CPVec text = cpvec_from_ascii("x");
     ByteBuf data;
     char err[512];
-    bool ok = build_ti_file(&text, "VERYLONGNAME", "F", "C", STORE_RAM, true, &data, err,
+    bool ok = build_ti_file(&text, "VERYLONGNAME", "F", "C", STORE_RAM, true, true, false, &data, err,
                              sizeof err);
     CHECK(ok);
     if (ok) {
@@ -381,7 +485,7 @@ static void test_store_type_byte(void) {
         CPVec text = cpvec_from_ascii("x");
         ByteBuf data;
         char err[512];
-        bool ok = build_ti_file(&text, "T", "", "", types[i], true, &data, err, sizeof err);
+        bool ok = build_ti_file(&text, "T", "", "", types[i], true, true, false, &data, err, sizeof err);
         CHECK(ok);
         if (ok) {
             CHECK(data.data[73] == types[i]);
@@ -395,7 +499,7 @@ static void test_datatype_is_always_text(void) {
     CPVec text = cpvec_from_ascii("x");
     ByteBuf data;
     char err[512];
-    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, &data, err, sizeof err);
+    bool ok = build_ti_file(&text, "T", "", "", STORE_RAM, true, true, false, &data, err, sizeof err);
     CHECK(ok);
     if (ok) {
         CHECK(data.data[72] == DATATYPE_TEXT);
@@ -418,6 +522,12 @@ int main(void) {
     test_backslash_d_does_not_collide_with_delta();
     test_sum_and_sigma_share_the_same_byte();
     test_epsilon_case_sensitivity();
+    test_fallback_mode_leaves_already_mapped_char_untouched();
+    test_fallback_mode_rescues_unmapped_accented_char();
+    test_ascii_fold_false_still_raises_for_unmapped_accented_char();
+    test_ascii_fold_always_overrides_existing_mapping();
+    test_unfoldable_unmapped_character_still_raises();
+    test_astral_character_is_not_folded();
     test_folder_comment_varname_padded_and_truncated();
     test_store_type_byte();
     test_datatype_is_always_text();

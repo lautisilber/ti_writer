@@ -143,6 +143,47 @@ class LatexSubstitutionTests(unittest.TestCase):
         self.assertNotEqual(tw.LATEX_TI_CODES["\\epsilon"], tw.LATEX_TI_CODES["\\Epsilon"])
 
 
+class AsciiFoldTests(unittest.TestCase):
+    def test_fallback_mode_leaves_already_mapped_char_untouched(self):
+        # 'á' has a real TI byte (225) via UNICODE2TI, so the default
+        # fallback-only fold must not touch it.
+        data = tw.build_ti_file("á", "T")
+        self.assertEqual(content_body(data), bytes([0x20, 225]))
+
+    def test_fallback_mode_rescues_unmapped_accented_char(self):
+        # 'č' has no TI charset mapping at all; without folding this would
+        # raise UnsupportedCharacterError.
+        data = tw.build_ti_file("č", "T")
+        self.assertEqual(content_body(data), b" c")
+
+    def test_ascii_fold_false_still_raises_for_unmapped_accented_char(self):
+        with self.assertRaises(tw.UnsupportedCharacterError):
+            tw.build_ti_file("č", "T", ascii_fold=False)
+
+    def test_ascii_fold_always_overrides_existing_mapping(self):
+        data = tw.build_ti_file("á", "T", ascii_fold_always=True)
+        self.assertEqual(content_body(data), b" a")
+
+    def test_ascii_fold_always_implies_ascii_fold(self):
+        # ascii_fold_always alone (without also passing ascii_fold=True,
+        # which is already the default) is enough to fold.
+        data = tw.build_ti_file("á", "T", ascii_fold=True, ascii_fold_always=True)
+        self.assertEqual(content_body(data), b" a")
+
+    def test_unfoldable_unmapped_character_still_raises(self):
+        # CJK characters have no ASCII decomposition, so folding can't
+        # rescue them -- they still raise, fold or no fold.
+        with self.assertRaises(tw.UnsupportedCharacterError):
+            tw.build_ti_file("中", "T", ascii_fold=True, ascii_fold_always=True)
+
+    def test_astral_character_is_not_folded(self):
+        # U+1D451 (MATHEMATICAL ITALIC SMALL D) has an NFKD decomposition to
+        # plain 'd', but astral characters must stay outside the fold so
+        # they still hit the BMP-only unsupported-character check.
+        with self.assertRaises(tw.UnsupportedCharacterError):
+            tw.build_ti_file("\U0001D451", "T", ascii_fold=True, ascii_fold_always=True)
+
+
 class HeaderFieldTests(unittest.TestCase):
     def test_folder_comment_varname_padded_and_truncated(self):
         data = tw.build_ti_file("x", "VERYLONGNAME", folder_name="F", comment="C")
@@ -201,6 +242,29 @@ class CliIntegrationTests(unittest.TestCase):
             self.run_cli(str(src), "G", "--no-latex")
             data = (tmp_path / "G.89t").read_bytes()
             self.assertEqual(content_body(data), b" \\alpha")
+
+    def test_ascii_fold_always_cli_flag(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src = tmp_path / "accented.txt"
+            src.write_text("á\n", encoding="utf-8")
+            self.run_cli(str(src), "A", "--ascii-fold-always")
+            data = (tmp_path / "A.89t").read_bytes()
+            self.assertEqual(content_body(data), b" a")
+
+    def test_no_ascii_fold_cli_flag_restores_error(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src = tmp_path / "accented.txt"
+            src.write_text("č\n", encoding="utf-8")
+            result = self.run_cli(str(src), "C", "--no-ascii-fold")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("cannot be encoded", result.stderr)
+            self.assertFalse((tmp_path / "C.89t").exists())
 
 
 if __name__ == "__main__":

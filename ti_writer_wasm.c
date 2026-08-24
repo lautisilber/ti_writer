@@ -54,9 +54,12 @@ unsigned char *wasm_build_ti_file(const unsigned char *input, int input_len,
         }
     }
 
+    /* ascii_fold is on (fallback mode) with ascii_fold_always off, matching
+     * the CLI's defaults -- not yet exposed as a separate JS-facing option. */
     ByteBuf data;
     bool ok = build_ti_file(&text, var_name, folder_name, comment, (uint8_t)store_type,
-                             latex_enabled != 0, &data, g_error_buf, sizeof g_error_buf);
+                             latex_enabled != 0, true, false, &data, g_error_buf,
+                             sizeof g_error_buf);
     cpvec_free(&text);
     if (!ok) {
         return NULL;

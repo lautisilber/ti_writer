@@ -11,6 +11,7 @@ import argparse
 import re
 import struct
 import sys
+import unicodedata
 from pathlib import Path
 
 FILE_HEADER = b"**TI92P*"
@@ -248,6 +249,44 @@ def _apply_latex_replacements(text: str) -> str:
     )
 
 
+def _ascii_fold_char(ch: str):
+    """Return the plain-ASCII base letter for an accented character (e.g.
+    'á' -> 'a', 'ñ' -> 'n'), or None if `ch` has no such decomposition."""
+    decomposed = unicodedata.normalize("NFKD", ch)
+    base = "".join(c for c in decomposed if not unicodedata.combining(c))
+    if len(base) == 1 and ord(base) < 128 and base != ch:
+        return base
+    return None
+
+
+def _apply_ascii_fold(text: str, always: bool = False) -> str:
+    """Flatten accented characters to their plain-ASCII base letter.
+
+    By default (`always=False`) this only kicks in as a fallback for
+    characters that have no TI charset mapping at all (UNICODE2TI), so it
+    never changes output that already worked. With `always=True` it folds
+    every accented character it can, even ones UNICODE2TI already maps to a
+    real TI byte -- e.g. 'á' -> 'a' instead of the accented glyph.
+    """
+    chars = []
+    for ch in text:
+        code = ord(ch)
+        if _LATEX_PUA_BASE <= code < _LATEX_PUA_BASE + 256 or code < 128 or code > 0xFFFF:
+            # Astral characters are left untouched (not folded) so they still
+            # hit _find_unsupported_chars's BMP check -- wordrider (Java,
+            # UTF-16) would see these as a surrogate pair, not this single
+            # codepoint, so silently "fixing" them here would paper over a
+            # real incompatibility rather than surface it.
+            chars.append(ch)
+            continue
+        if not always and ch in UNICODE2TI:
+            chars.append(ch)
+            continue
+        folded = _ascii_fold_char(ch)
+        chars.append(folded if folded is not None else ch)
+    return "".join(chars)
+
+
 class UnsupportedCharacterError(ValueError):
     """Raised when the input text contains characters ti_writer cannot encode
     into the TI charset (i.e. wordrider's UNICODE2TI table has no entry, or
@@ -405,15 +444,25 @@ def build_ti_file(
     comment: str = "",
     store_type: int = STORE_RAM,
     latex: bool = True,
+    ascii_fold: bool = True,
+    ascii_fold_always: bool = False,
 ) -> bytes:
     """Build a complete .89t file, byte-for-byte matching wordrider's TITextFileWriter.
 
     If `latex` is true (the default), recognized LaTeX-style commands (e.g.
     \\alpha, \\pm) are substituted with their verified TI charset symbol
     before anything else. Unrecognized commands are left as literal text.
+
+    If `ascii_fold` is true (the default), accented characters that have no
+    TI charset mapping (e.g. č, ř) are flattened to their plain-ASCII base
+    letter as a fallback instead of raising UnsupportedCharacterError. If
+    `ascii_fold_always` is also true, this folding applies to every accented
+    character, even ones (á, ñ, ...) that already have a real TI byte.
     """
     if latex:
         text = _apply_latex_replacements(text)
+    if ascii_fold:
+        text = _apply_ascii_fold(text, always=ascii_fold_always)
 
     issues = _find_unsupported_chars(text)
     if issues:
@@ -463,6 +512,21 @@ def main() -> None:
         default=True,
         help="disable LaTeX-command substitution (e.g. \\alpha -> α); on by default",
     )
+    parser.add_argument(
+        "--no-ascii-fold",
+        action="store_false",
+        dest="ascii_fold",
+        default=True,
+        help="disable folding unsupported accented characters (e.g. č -> c) to ASCII; "
+        "on by default as a fallback for characters with no TI charset mapping",
+    )
+    parser.add_argument(
+        "--ascii-fold-always",
+        action="store_true",
+        default=False,
+        help="fold every accented character to ASCII (e.g. á -> a, ñ -> n), even ones "
+        "that already have a TI charset mapping; off by default",
+    )
     args = parser.parse_args()
 
     text = args.input.read_text(encoding=args.encoding)
@@ -476,6 +540,8 @@ def main() -> None:
             comment=args.comment,
             store_type=STORE_TYPES[args.store_type],
             latex=args.latex,
+            ascii_fold=args.ascii_fold,
+            ascii_fold_always=args.ascii_fold_always,
         )
     except UnsupportedCharacterError as e:
         print(f"error: {e}", file=sys.stderr)

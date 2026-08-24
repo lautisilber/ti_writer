@@ -55,6 +55,8 @@ behavior).
 | `--store-type` | `ram` | One of `ram`, `locked`, `archive` |
 | `--encoding` | `utf-8` | Text encoding to read the input file with |
 | `--no-latex` | *(off)* | Disable LaTeX-command substitution (see below) |
+| `--no-ascii-fold` | *(off)* | Disable folding unmapped accented characters to ASCII (see below) |
+| `--ascii-fold-always` | *(off)* | Fold every accented character to ASCII, even ones already supported |
 
 ### Example
 
@@ -125,6 +127,58 @@ a corrupted variable:
 error: input contains 1 character(s) that cannot be encoded for the TI charset:
   line 1, col 7: '中' (U+4E2D) - no TI charset mapping for this character
 ```
+
+## ASCII folding
+
+The TI charset (see [Unsupported characters](#unsupported-characters) above)
+covers the full Latin-1 Supplement, so common accented letters like `á`, `ñ`,
+`ü`, `ç` already have a real TI byte and render as-is. Plenty of other
+accented Latin letters don't, though — Czech `č`, Polish `ł`, Turkish `ğ`,
+Vietnamese tone marks, and so on — and those would otherwise fail with an
+`UnsupportedCharacterError`.
+
+By default, `ti_writer` folds those *unmapped* accented characters down to
+their plain-ASCII base letter (`č` → `c`) as a fallback, purely so a stray
+character from a language the TI charset doesn't cover doesn't blow up the
+whole conversion. It never touches a character that already has a real TI
+byte. Pass `--no-ascii-fold` to disable this and get the old strict
+behavior back.
+
+`--ascii-fold-always` goes further and folds *every* accented character it
+can, even ones the TI charset already supports — so `á` becomes `a` instead
+of the accented glyph. This is opt-in, off by default.
+
+Folding is best-effort: it's driven by each character's canonical Unicode
+decomposition (`á` decomposes to `a` + a combining accent, which gets
+stripped), so it only fires for characters that actually *are* an ASCII
+letter plus decoration. Characters with no such decomposition (e.g. CJK
+text) are unaffected and still raise `UnsupportedCharacterError` as before.
+Astral characters (outside the Basic Multilingual Plane) are also left
+untouched, so they keep hitting the BMP check documented above rather than
+being silently folded away.
+
+`ti_writer.py` computes folds dynamically via Python's `unicodedata`
+(`NFKD` decomposition), so it covers all of Unicode. `ti_writer.c` has no
+Unicode database to draw on, so its fold table is a frozen snapshot
+generated the same way — every codepoint in `[0x00C0, 0x2100)` (Latin-1
+Supplement through Latin Extended Additional/Vietnamese) whose `NFKD`
+decomposition reduces to a single ASCII letter:
+
+```python
+import unicodedata
+
+def fold(cp):
+    ch = chr(cp)
+    decomposed = unicodedata.normalize("NFKD", ch)
+    base = "".join(c for c in decomposed if not unicodedata.combining(c))
+    if len(base) == 1 and ord(base) < 128 and base != ch:
+        return base
+    return None
+```
+
+The web version doesn't expose `--no-ascii-fold`/`--ascii-fold-always` yet
+(the WASM bridge always uses the fallback default); it's a CLI-only option
+for now.
 
 ## C version
 
@@ -199,8 +253,9 @@ module itself.)
 
 There are three test suites, one per implementation, all covering the same
 ground (byte-for-byte WordRider regression, hibView blank-line edge cases,
-unsupported-character detection, the full LaTeX substitution table, and
-header field encoding) so a bug can't hide in whichever one wasn't checked.
+unsupported-character detection, the full LaTeX substitution table, ASCII
+folding, and header field encoding) so a bug can't hide in whichever one
+wasn't checked.
 None of them need anything beyond what's already required to build the
 implementation they test.
 
@@ -224,7 +279,7 @@ cc -O2 -Wall -Wextra -o tests/test_ti_writer tests/test_ti_writer.c
 Run from the repo root (fixture paths are relative). `tests/test_ti_writer.c`
 `#include`s `ti_writer.c` directly — same `TI_WRITER_NO_MAIN` trick
 `ti_writer_wasm.c` uses — so it exercises the real internal functions with
-plain `assert`-style checks, no test framework. 172 checks.
+plain `assert`-style checks, no test framework. 181 checks.
 
 ### WebAssembly
 
