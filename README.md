@@ -232,11 +232,17 @@ emcc ti_writer_wasm.c -O2 \
   -sEXPORTED_FUNCTIONS=_wasm_build_ti_file,_wasm_last_error,_wasm_free_buffer,_wasm_store_ram,_wasm_store_locked,_wasm_store_archive,_malloc,_free \
   -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPU32,ccall,cwrap,UTF8ToString \
   -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0 -sENVIRONMENT=web \
-  -o ti_writer.js
+  -o docs/ti_writer.js
 ```
 
+Run this from the repo root -- `-o docs/ti_writer.js` matters: `docs/` is what
+GitHub Pages serves, and it's what `docs/index.html`/`docs/app.js` actually
+load. Running with a bare `-o ti_writer.js` instead will build fine but drop
+the output in the repo root, where it does nothing for the live site (and is
+gitignored, so it won't even show up in `git status`).
+
 This produces `ti_writer.js` (a loader/glue module) and `ti_writer.wasm`
-(~29KB). A page loads it with:
+(~29KB) inside `docs/`. The page loads it with:
 
 ```js
 import TiWriterModule from "./ti_writer.js";
@@ -245,9 +251,8 @@ const Module = await TiWriterModule();
 
 then calls `wasm_build_ti_file` via `Module.cwrap(...)`, passing the input
 bytes and options and reading the resulting `.89t` bytes back out of
-`Module.HEAPU8` to hand to the user as a downloadable `Blob`. (The actual
-page/UI doesn't exist yet — this only covers building and calling the
-module itself.)
+`Module.HEAPU8` to hand to the user as a downloadable `Blob` -- this is
+exactly what `docs/app.js` does for the live page.
 
 ## Testing
 
