@@ -20,6 +20,7 @@ its own: `docs/ti_writer.wasm` and `docs/ti_writer.js` are committed pre-built.
 
 Enabled at **Settings → Pages → Source: Deploy from a branch → Branch: `main`,
 folder: `/docs`**, live at `https://<username>.github.io/<repo>/`.
+You can visit [this](https://lautisilber.github.io/ti_writer/) live version.
 
 If you change `ti_writer_wasm.c` or `ti_writer.c` and push to `main`, CI
 rebuilds `docs/ti_writer.wasm`/`.js` and commits the result automatically
